@@ -2,6 +2,13 @@ from sqlalchemy import text
 from src.db import source_engine
 
 engine = source_engine()
+
+tables = ["categories", "customers", "addresses", "products",
+          "orders", "order_items", "payments"]
+
 with engine.connect() as conn:
-    print(conn.execute(text("select count(*) from shop.customers")).scalar())
+    for t in tables:
+        count = conn.execute(text(f"select count(*) from shop.{t};")).scalar()
+        print(f"{t}: {count}")
+
 engine.dispose()
