@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: staging
+    schema: staging
+    description: Raw copies of the shop source tables, loaded by the Python pipeline (src/main.py).
+    tables:
+      - name: categories
+      - name: products
+      - name: customers
+      - name: addresses
+      - name: orders
+      - name: order_items
+      - name: payments
