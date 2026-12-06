@@ -30,3 +30,14 @@ PRIMARY_KEYS = {
     "order_items": "order_item_id",
     "payments": "payment_id",
 }
+
+# Load strategy per table
+LOAD_MODES = {
+    "categories": "full",
+    "products": "full",
+    "customers": "full",
+    "addresses": "full",
+    "orders": "incremental",
+    "order_items": "incremental",
+    "payments": "incremental",
+}

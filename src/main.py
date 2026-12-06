@@ -1,12 +1,11 @@
 import sys
 from pathlib import Path
 
-# Lets you run it as `python src/main.py` as well as `python -m src.main`
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.config import PRIMARY_KEYS
+from src.config import LOAD_MODES, PRIMARY_KEYS
 from src.db import source_engine, warehouse_engine
-from src.load import full_load_table
+from src.load import load_table
 from src.logger import get_logger
 
 
@@ -23,10 +22,10 @@ def main() -> int:
     try:
         for table in PRIMARY_KEYS:
             try:
-                full_load_table(sourced_engine, wh_engine, table, logger)
+                load_table(sourced_engine, wh_engine, table, LOAD_MODES[table], logger)
                 succeeded.append(table)
             except Exception:
-                failed.append(table)   # already logged; continue with next table
+                failed.append(table)   # already logged; continue with the next table
     finally:
         sourced_engine.dispose()
         wh_engine.dispose()

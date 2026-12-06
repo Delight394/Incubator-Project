@@ -17,10 +17,31 @@ def build_upsert(table: str, columns: list[str], primary_key: str):
     )
 
 
+def get_watermark(wh_conn, table: str):
+    """Latest updated_at we have successfully loaded, or None on the first run."""
+    row = wh_conn.execute(
+        text("select last_successful_updated_at from etl.watermark where table_name = :t"),
+        {"t": table},
+    ).fetchone()
+    return row[0] if row else None
+
+
+def save_watermark(wh_conn, table: str, value, run_time):
+    wh_conn.execute(
+        text("""
+            insert into etl.watermark (table_name, last_successful_updated_at, last_run_at)
+            values (:t, :v, :r)
+            on conflict (table_name) do update
+            set last_successful_updated_at = excluded.last_successful_updated_at,
+                last_run_at = excluded.last_run_at
+        """),
+        {"t": table, "v": value, "r": run_time},
+    )
+
+
 def write_run_log(wh_engine, table, load_type, started, status,
                   rows_read, rows_loaded, error):
-    """Record one row per table per run. Uses its own transaction so a failed
-    load is still logged."""
+    """One row per table per run, in its own transaction so failures are logged too."""
     with wh_engine.begin() as conn:
         conn.execute(
             text("""
@@ -44,43 +65,60 @@ def write_run_log(wh_engine, table, load_type, started, status,
         )
 
 
-def full_load_table(source_engine, wh_engine, table: str, logger) -> int:
-    """Copy one whole source table into staging. Returns rows loaded."""
+def load_table(source_engine, wh_engine, table: str, mode: str, logger) -> int:
+    """Load one table, either 'full' or 'incremental'. Returns rows loaded."""
     primary_key = PRIMARY_KEYS[table]
-    started = datetime.now(timezone.utc)
+    started = datetime.now(timezone.utc)   # also the upper cap for incremental reads
     rows_read = 0
     rows_loaded = 0
     status = "success"
     error = None
 
-    logger.info(f"[{table}] full load started")
+    logger.info(f"[{table}] {mode} load started")
 
     try:
-        # Context managers guarantee both connections are closed.
-        # wh_engine.begin() = one transaction: all chunks commit together,
-        # or nothing is written if something fails.
+        # One warehouse transaction: data + watermark commit together or not at all.
         with source_engine.connect() as src, wh_engine.begin() as wh:
-            result = open_table_stream(src, table, primary_key)
+            since = None
+            until = None
+            if mode == "incremental":
+                since = get_watermark(wh, table)
+                until = started
+                logger.info(f"[{table}] reading rows updated from {since} up to {until}")
+
+            result = open_table_stream(src, table, primary_key, since, until)
             columns = list(result.keys())
             upsert = build_upsert(table, columns, primary_key)
 
+            max_seen = since
             for part in result.partitions(CHUNK_SIZE):
                 records = [dict(row._mapping) for row in part]
                 rows_read += len(records)
                 wh.execute(upsert, records)
                 rows_loaded += len(records)
+
+                if mode == "incremental":
+                    seen = [r["updated_at"] for r in records if r["updated_at"] is not None]
+                    if seen:
+                        chunk_max = max(seen)
+                        max_seen = chunk_max if max_seen is None else max(max_seen, chunk_max)
+
                 logger.info(f"[{table}] chunk loaded ({rows_loaded} rows so far)")
 
-        logger.info(f"[{table}] full load finished: read={rows_read}, loaded={rows_loaded}")
+            if mode == "incremental":
+                save_watermark(wh, table, max_seen, started)
+                logger.info(f"[{table}] watermark is now {max_seen}")
+
+        logger.info(f"[{table}] {mode} load finished: read={rows_read}, loaded={rows_loaded}")
 
     except Exception as exc:
         status = "failed"
         error = str(exc)[:1000]
-        rows_loaded = 0          # transaction rolled back, nothing was written
+        rows_loaded = 0   # transaction rolled back: nothing written, watermark not moved
         logger.error(f"[{table}] FAILED: {error}")
 
     finally:
-        write_run_log(wh_engine, table, "full", started, status,
+        write_run_log(wh_engine, table, mode, started, status,
                       rows_read, rows_loaded, error)
 
     if status == "failed":
