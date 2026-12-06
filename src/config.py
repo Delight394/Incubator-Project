@@ -4,19 +4,21 @@ from sqlalchemy.engine import URL
 
 load_dotenv()
 
-def _url(prefix: str) -> URL:
-    return URL.create(
-        "postgresql+psycopg2",
-        username=os.environ[f"{prefix}_USER"],
-        password=os.environ[f"{prefix}_PASSWORD"],
-        host=os.environ[f"{prefix}_HOST"],
-        port=int(os.environ[f"{prefix}_PORT"]),
-        database=os.environ[f"{prefix}_NAME"],
-    )
+SOURCE_DB = {
+    "host": os.getenv("SOURCE_DB_HOST"),
+    "port": os.getenv("SOURCE_DB_PORT"),
+    "name": os.getenv("SOURCE_DB_NAME"),
+    "user": os.getenv("SOURCE_DB_USER"),
+    "password": os.getenv("SOURCE_DB_PASSWORD"),
+}
 
-SOURCE_URL = _url("SOURCE_DB")
-WAREHOUSE_URL = _url("WAREHOUSE_DB")
-
+WAREHOUSE_DB = {
+    "host": os.getenv("WAREHOUSE_DB_HOST"),
+    "port": os.getenv("WAREHOUSE_DB_PORT"),
+    "name": os.getenv("WAREHOUSE_DB_NAME"),
+    "user": os.getenv("WAREHOUSE_DB_USER"),
+    "password": os.getenv("WAREHOUSE_DB_PASSWORD"),
+}
 # --- Pipeline settings ---
 CHUNK_SIZE = 1000
 
@@ -41,3 +43,7 @@ LOAD_MODES = {
     "order_items": "incremental",
     "payments": "incremental",
 }
+
+# Retry settings
+RETRY_ATTEMPTS = 3
+RETRY_WAIT_SECONDS = 5   # wait = 5s after attempt 1, 10s after attempt 2

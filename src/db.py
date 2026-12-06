@@ -1,8 +1,27 @@
 from sqlalchemy import create_engine
-from .config import SOURCE_URL, WAREHOUSE_URL
+from sqlalchemy.engine import URL
+from src.config import SOURCE_DB, WAREHOUSE_DB
 
-def source_engine():
-    return create_engine(SOURCE_URL, pool_pre_ping=True)
 
-def warehouse_engine():
-    return create_engine(WAREHOUSE_URL, pool_pre_ping=True)
+def _make_engine(cfg):
+    url = URL.create(
+        drivername="postgresql+psycopg2",
+        username=cfg["user"],
+        password=cfg["password"],
+        host=cfg["host"],
+        port=int(cfg["port"]),
+        database=cfg["name"],
+    )
+    return create_engine(
+        url,
+        pool_pre_ping=True,
+        connect_args={"connect_timeout": 10},   # never hang on a dead server
+    )
+
+
+def get_source_engine():
+    return _make_engine(SOURCE_DB)
+
+
+def get_warehouse_engine():
+    return _make_engine(WAREHOUSE_DB)

@@ -40,33 +40,43 @@ def save_watermark(wh_conn, table: str, value, run_time):
 
 
 def write_run_log(wh_engine, table, load_type, started, status,
-                  rows_read, rows_loaded, error):
-    """One row per table per run, in its own transaction so failures are logged too."""
-    with wh_engine.begin() as conn:
-        conn.execute(
-            text("""
-                insert into etl.pipeline_run_log
-                    (table_name, load_type, started_at, finished_at,
-                     status, rows_read, rows_loaded, error_message)
-                values
-                    (:table_name, :load_type, :started_at, :finished_at,
-                     :status, :rows_read, :rows_loaded, :error_message)
-            """),
-            {
-                "table_name": table,
-                "load_type": load_type,
-                "started_at": started,
-                "finished_at": datetime.now(timezone.utc),
-                "status": status,
-                "rows_read": rows_read,
-                "rows_loaded": rows_loaded,
-                "error_message": error,
-            },
+                  rows_read, rows_loaded, error, logger):
+    """
+    One row per table per attempt, in its own transaction.
+    Safe: if the warehouse itself is down, this logs a warning to the log file
+    instead of raising and hiding the real error.
+    """
+    try:
+        with wh_engine.begin() as conn:
+            conn.execute(
+                text("""
+                    insert into etl.pipeline_run_log
+                        (table_name, load_type, started_at, finished_at,
+                         status, rows_read, rows_loaded, error_message)
+                    values
+                        (:table_name, :load_type, :started_at, :finished_at,
+                         :status, :rows_read, :rows_loaded, :error_message)
+                """),
+                {
+                    "table_name": table,
+                    "load_type": load_type,
+                    "started_at": started,
+                    "finished_at": datetime.now(timezone.utc),
+                    "status": status,
+                    "rows_read": rows_read,
+                    "rows_loaded": rows_loaded,
+                    "error_message": error,
+                },
+            )
+    except Exception as exc:
+        logger.warning(
+            f"[{table}] could not write to etl.pipeline_run_log "
+            f"(warehouse unreachable?): {str(exc)[:150]}"
         )
 
 
 def load_table(source_engine, wh_engine, table: str, mode: str, logger) -> int:
-    """Load one table, either 'full' or 'incremental'. Returns rows loaded."""
+    """Load one table, 'full' or 'incremental'. Re-raises the original error on failure."""
     primary_key = PRIMARY_KEYS[table]
     started = datetime.now(timezone.utc)   # also the upper cap for incremental reads
     rows_read = 0
@@ -110,17 +120,15 @@ def load_table(source_engine, wh_engine, table: str, mode: str, logger) -> int:
                 logger.info(f"[{table}] watermark is now {max_seen}")
 
         logger.info(f"[{table}] {mode} load finished: read={rows_read}, loaded={rows_loaded}")
+        return rows_loaded
 
     except Exception as exc:
         status = "failed"
         error = str(exc)[:1000]
         rows_loaded = 0   # transaction rolled back: nothing written, watermark not moved
-        logger.error(f"[{table}] FAILED: {error}")
+        logger.error(f"[{table}] FAILED: {error[:200]}")
+        raise             # keep the original error so the retry logic can judge it
 
     finally:
         write_run_log(wh_engine, table, mode, started, status,
-                      rows_read, rows_loaded, error)
-
-    if status == "failed":
-        raise RuntimeError(f"Load failed for {table}: {error}")
-    return rows_loaded
+                      rows_read, rows_loaded, error, logger)

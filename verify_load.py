@@ -1,9 +1,9 @@
 from sqlalchemy import text
 from src.config import PRIMARY_KEYS
-from src.db import source_engine, warehouse_engine
+from src.db import get_source_engine, get_warehouse_engine
 
-source = source_engine()
-wh = warehouse_engine()
+source = get_source_engine()
+wh = get_warehouse_engine()
 
 print(f"{'table':<14}{'source':>8}{'staging':>9}  match")
 print("-" * 40)
