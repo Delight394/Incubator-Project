@@ -9,6 +9,16 @@ def q(sql):
     with engine.connect() as conn:
         return pd.read_sql(text(sql), conn)
 
+tables = {
+    "categories": "category_id",
+    "customers": "customer_id",
+    "addresses": "address_id",
+    "products": "product_id",
+    "orders": "order_id",
+    "order_items": "order_item_id",
+    "payments": "payment_id",
+}
+
 
 for table, pk in tables.items():
     df = q(f"select * from shop.{table}")
