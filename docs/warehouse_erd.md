@@ -9,7 +9,7 @@ erDiagram
     DIM_DATE     ||--o{ FACT_PAYMENTS : "attempted on"
 
     DIM_CUSTOMER {
-        int customer_key PK
+        text customer_key PK
         bigint customer_id
         text first_name
         text last_name
@@ -24,7 +24,7 @@ erDiagram
     }
 
     DIM_PRODUCT {
-        int product_key PK
+        text product_key PK
         bigint product_id
         text sku
         text product_name
@@ -50,20 +50,21 @@ erDiagram
     FACT_ORDER_ITEMS {
         bigint order_item_id PK
         bigint order_id
-        int customer_key FK
-        int product_key FK
+        text customer_key FK
+        text product_key FK
         int order_date_key FK
         text order_status
         int quantity
         numeric unit_price
         numeric discount_pct
         numeric line_revenue
+        source_updated_at timestamptz
     }
 
     FACT_PAYMENTS {
         bigint payment_id PK
         bigint order_id
-        int customer_key FK
+        text customer_key FK
         int payment_date_key FK
         text payment_method
         text payment_status
@@ -79,6 +80,9 @@ erDiagram
 |---|---|---|---|
 | Staging (raw) | `staging` | Python load | Exact copies of the 7 source tables |
 | Analytics | `analytics` | dbt | The star schema above |
+| analytics_stg (cleaned views) | `analytics` |  |  |
+|analytics_stg (cleaned views) `analytics` | |  |
+|analytics_ref (seed) | `analytics` |  |  |
 | Metadata | `etl` | Python load | Watermarks and run log |
 
 ## Grain
@@ -102,3 +106,8 @@ erDiagram
 4. **Surrogate keys on dimensions.** Ten customers were registered twice. Duplicate source
    IDs (301-310) map to the surviving customer's `customer_key`, so lifetime value is not split.
 5. **Payment success rate excludes `pending`.** Pending payments have no final outcome yet.
+6. **Surrogate keys are `md5` hashes of the source ID, not row numbers.**
+   Row numbers can change when new rows arrive, which would break an incremental fact.
+   Hashes are identical on every run.
+7. **The incremental filter ignores future-dated rows** when finding the latest timestamp,
+   so a single bad future date cannot make dbt skip real changes.
