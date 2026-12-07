@@ -1,7 +1,7 @@
 from sqlalchemy import text
-from src.db import warehouse_engine
+from src.db import get_warehouse_engine
 
-engine = warehouse_engine()
+engine = get_warehouse_engine()
 
 with engine.connect() as conn:
     rows = conn.execute(text("""

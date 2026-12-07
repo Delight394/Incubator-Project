@@ -1,4 +1,4 @@
--- Returns a row if total fact revenue differs from total valid staging revenue.
+-- Query to return a row if total fact revenue differs from total valid staging revenue.
 with fact as (
     select sum(line_revenue) as total from {{ ref('fact_order_items') }}
 ),

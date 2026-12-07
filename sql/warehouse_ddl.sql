@@ -1,6 +1,5 @@
 -- Warehouse DDL: schemas, staging tables, and ETL metadata tables.
--- Safe to re-run: every statement uses IF NOT EXISTS.
--- The analytics schema is populated by dbt, not by this file.
+-- Safe to re-run: every statement uses IF NOT EXISTS. The analytics schema is populated by dbt, not by this file.
 
 create schema if not exists staging;
 create schema if not exists analytics;
@@ -8,8 +7,7 @@ create schema if not exists etl;
 
 -- ---------------------------------------------------------------
 -- STAGING: raw copies of the source tables (no cleaning here).
--- No foreign keys on purpose: raw data may be loaded in any order
--- and may contain orphans. Primary keys enable idempotent upserts.
+-- No foreign keys on purpose: raw data may be loaded in any order and may contain orphans. Primary keys enable idempotent upserts.
 -- _loaded_at records when the warehouse last wrote the row.
 -- ---------------------------------------------------------------
 

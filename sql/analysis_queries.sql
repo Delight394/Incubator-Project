@@ -7,8 +7,7 @@
 --   Payment success  = successful / (successful + failed + refunded); pending excluded
 --   New vs returning = new in the month of a customer's first counted order
 --
--- Each query starts with a "QUERY <id>" title line; tests/run_analysis.py
--- uses those lines to split this file.
+-- Each query starts with a "QUERY <id>" title line; tests/run_analysis.py uses those lines to split this file.
 -- =====================================================================
 
 

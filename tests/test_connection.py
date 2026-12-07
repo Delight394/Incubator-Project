@@ -1,7 +1,7 @@
 from sqlalchemy import text
-from src.db import source_engine
+from src.db import get_source_engine
 
-engine = source_engine()
+engine = get_source_engine()
 
 tables = ["categories", "customers", "addresses", "products",
           "orders", "order_items", "payments"]
