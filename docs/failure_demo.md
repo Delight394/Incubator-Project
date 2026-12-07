@@ -23,5 +23,5 @@ so the next run resumes from the last successful watermark. Upserts make any re-
 ## Where to look when a run fails
 
 1. Console output or `logs/pipeline_<date>.log`: full detail, including retries
-2. `python show_log.py`: the `etl.pipeline_run_log` table (status, rows, error)
+2. `python -m tests.show_log.py`: the `etl.pipeline_run_log` table (status, rows, error)
 3. Exit code: `1` means failure (`echo $LASTEXITCODE` in PowerShell)

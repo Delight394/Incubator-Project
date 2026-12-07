@@ -1,0 +1,96 @@
+version: 2
+
+models:
+  - name: dim_customer
+    description: One row per real customer. Duplicate registrations are merged into the earliest signup.
+    columns:
+      - name: customer_key
+        description: Surrogate key (md5 hash of customer_id).
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Source ID of the surviving customer.
+        data_tests: [unique, not_null]
+      - name: email
+        description: Unique after deduplication (null for customers with no email).
+        data_tests: [unique]
+      - name: region
+        data_tests:
+          - accepted_values:
+              values: ['South West', 'South South', 'South East', 'North West', 'North Central', 'Unknown']
+
+  - name: dim_product
+    description: One row per product, with its category name.
+    columns:
+      - name: product_key
+        description: Surrogate key (md5 hash of product_id).
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests: [unique, not_null]
+
+  - name: dim_date
+    description: One row per calendar day from 2025-01-01 to 2027-12-31.
+    columns:
+      - name: date_key
+        description: Integer in YYYYMMDD form.
+        data_tests: [unique, not_null]
+      - name: full_date
+        data_tests: [unique, not_null]
+
+  - name: fact_order_items
+    description: >
+      Grain: one row per valid order line item. Excludes the 5 negative-quantity lines.
+      Incremental model keyed on order_item_id. Revenue is calculated from line items,
+      never from orders.total_amount.
+    columns:
+      - name: order_item_id
+        data_tests: [unique, not_null]
+      - name: customer_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_key
+      - name: product_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_product')
+              field: product_key
+      - name: order_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: order_status
+        data_tests:
+          - accepted_values:
+              values: ['completed', 'shipped', 'processing', 'cancelled', 'pending', 'refunded']
+
+  - name: fact_payments
+    description: >
+      Grain: one row per payment attempt. Dated by created_at because paid_at is null
+      for failed and pending payments.
+    columns:
+      - name: payment_id
+        data_tests: [unique, not_null]
+      - name: customer_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_customer')
+              field: customer_key
+      - name: payment_date_key
+        data_tests:
+          - not_null
+          - relationships:
+              to: ref('dim_date')
+              field: date_key
+      - name: payment_method
+        data_tests:
+          - accepted_values:
+              values: ['bank_transfer', 'ussd', 'pay_on_delivery', 'wallet', 'card']
+      - name: payment_status
+        data_tests:
+          - accepted_values:
+              values: ['successful', 'failed', 'pending', 'refunded']

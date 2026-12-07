@@ -79,10 +79,10 @@ erDiagram
 | Layer | Schema | Built by | Contents |
 |---|---|---|---|
 | Staging (raw) | `staging` | Python load | Exact copies of the 7 source tables |
-| Analytics | `analytics` | dbt | The star schema above |
-| analytics_stg (cleaned views) | `analytics` |  |  |
-|analytics_stg (cleaned views) `analytics` | |  |
-|analytics_ref (seed) | `analytics` |  |  |
+| Cleaned | `analytics_stg` | dbt | `stg_*` views: standardised text, flags, calculated line revenue |
+| Intermediate | `analytics_int` | dbt | `int_customer_map`: merges duplicate customers |
+| Reference | `analytics_ref` | dbt seed | `state_regions`: state to region |
+| Analytics | `analytics` | dbt | The star schema: 3 dimensions and 2 facts |
 | Metadata | `etl` | Python load | Watermarks and run log |
 
 ## Grain
