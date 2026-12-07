@@ -21,8 +21,9 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_categories')
-              field: category_id
+              arguments:
+                to: ref('stg_categories')
+                field: category_id
 
   - name: stg_customers
     description: >
@@ -42,12 +43,14 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_customers')
-              field: customer_id
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
       - name: address_type
         data_tests:
           - accepted_values:
-              values: ['shipping', 'billing']
+              arguments:
+                values: ['shipping', 'billing']
 
   - name: stg_orders
     description: >
@@ -61,14 +64,16 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_customers')
-              field: customer_id
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
       - name: order_date
         data_tests: [not_null]
       - name: status
         data_tests:
           - accepted_values:
-              values: ['completed', 'shipped', 'processing', 'cancelled', 'pending', 'refunded']
+              arguments:
+                values: ['completed', 'shipped', 'processing', 'cancelled', 'pending', 'refunded']
 
   - name: stg_order_items
     description: >
@@ -81,14 +86,16 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_orders')
-              field: order_id
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
       - name: product_id
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_products')
-              field: product_id
+              arguments:
+                to: ref('stg_products')
+                field: product_id
 
   - name: stg_payments
     description: >
@@ -101,13 +108,16 @@ models:
         data_tests:
           - not_null
           - relationships:
-              to: ref('stg_orders')
-              field: order_id
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
       - name: payment_status
         data_tests:
           - accepted_values:
-              values: ['successful', 'failed', 'pending', 'refunded']
+              arguments:
+                values: ['successful', 'failed', 'pending', 'refunded']
       - name: payment_method
         data_tests:
           - accepted_values:
-              values: ['bank_transfer', 'ussd', 'pay_on_delivery', 'wallet', 'card']
+              arguments:
+                values: ['bank_transfer', 'ussd', 'pay_on_delivery', 'wallet', 'card']
