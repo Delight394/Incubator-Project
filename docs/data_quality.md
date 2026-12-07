@@ -1,66 +1,70 @@
-
 # Data Quality Report
 
 Source: Supabase PostgreSQL, schema `shop` (read-only).
-Profiled on: 2026-12-05 using `explore_source.py`.
+Profiled with `tests/explore.py` on 2026-12-05; verified with the dbt tests listed below.
 
 ## Summary
 
 | Metric | Value |
 |---|---|
 | Tables profiled | 7 |
-| Distinct problem types found | 13 |
-| Handled in dbt (staging 8, marts 3) | 11 |
-| Handled in Python load | 1 |
-| Left untouched (not used in analysis) | 1 |
-| Expected nulls (not defects) | 2 |
+| Problems documented | 14 |
+| Expected nulls (not defects) | 2 columns |
+| Open questions | 2 |
+| dbt tests | 70 (68 pass, 2 deliberate warnings for known source problems) |
 
 ## Problems found
 
-| # | Table | Problem | Evidence | Impact | How we will handle it | Layer |
-|---|-------|---------|----------|--------|-----------------|-------|
-| 1 | orders | `status` has inconsistent casing | `completed` 822, `Completed` 69, `COMPLETE` 68 (959 total completed) | Counts and revenue filters by status would miss rows | Standardise with `lower(trim(status))`; map `complete` to `completed` | dbt staging |
-| 2 | customers | Duplicate customers (same person registered twice) | 10 email pairs; duplicate IDs 301-310, originals 32-42 | Lifetime value and new/returning counts are wrong | Keep earliest signup as the real customer; map duplicate IDs to it in `dim_customer` | dbt staging/marts |
-| 3 | customers | Inconsistent name casing | `ADEBAYO` vs `Adebayo` | Duplicates are hard to spot; ugly reports | `initcap(trim(...))` on first and last name | dbt staging |
-| 4 | customers | Inconsistent email casing | `FUNKE.OKONKWO34@EXAMPLE.COM` | Same email treated as different | `lower(trim(email))` | dbt staging |
-| 5 | customers | Missing email | 15 nulls | Cannot be used to detect duplicates | Keep the row; do not drop customers with orders; flag as `unknown` | dbt staging |
-| 6 | customers | Missing phone | 12 nulls | Minor, phone is not used in analysis | Keep as null | none |
-| 7 | order_items | Negative quantity | 5 rows (quantity = -1) on orders 300, 600, 900, 1200, 1500 | Reduces revenue; looks like data entry error or an unrecorded return | Exclude from `fact_order_items` in dbt staging and log them in a rejected-rows check | dbt staging |
-| 8 | addresses | `postal_code` entirely null | 465 of 465 rows | Column is useless | Drop `postal_code` from the staging model | dbt staging |
-| 9 | products | Missing `cost_price` | 5 nulls out of 48 | Profit margin cannot be calculated for these products | Keep the row; margin set to null; document in dbt column description | dbt marts |
-| 10 | order_items | Future-dated `updated_at` | 15 rows after 2026-12-05 (max 2026-12-13) | A watermark set from max(updated_at) could skip real changes later | Cap the watermark at the pipeline start time; never use max(updated_at) blindly | Python load |
-| 11 | orders | Negative `total_amount` | Order 300 has total = -5500, matching its single bad line | Monthly revenue would be understated | Exclude from revenue calculations; flag with a dbt test (`total_amount >= 0`) | dbt staging |
-| 12 | orders | Header total does not match line items | 7 orders, each exactly +1,500 | Revenue from the header would be overstated | Revenue calculated from `order_items`; dbt test compares header vs lines and warns | dbt marts |
-| 13 | orders | Orders with no line items | 15 orders | Inflate order counts without contributing revenue | Keep in staging; exclude from `fact_order_items` since there is nothing to record | dbt marts |
-
+| # | Table | Problem | Evidence | Impact | How handled | Implemented in | Verified by |
+|---|-------|---------|----------|--------|-------------|----------------|-------------|
+| 1 | orders | Status spelled three ways | `completed` 822, `Completed` 69, `COMPLETE` 68 (959 completed) | Status filters miss rows | Lower-case, trim, map `complete` to `completed` | `stg_orders` | `accepted_values` on `status` (6 values) |
+| 2 | customers | Same person registered twice | 10 email pairs; duplicate IDs 301-310; 33 orders attached | Lifetime value and new/returning counts split across two IDs | Earliest signup survives; duplicates map to it | `int_customer_map`, `dim_customer` | `dim_customer` has 300 rows; `unique` on `customer_id`, `customer_key`, `email` |
+| 3 | customers | Name casing inconsistent | `ADEBAYO` vs `Adebayo` | Hard to spot duplicates | `initcap(trim())` | `stg_customers` | Manual check of IDs 35 and 302 |
+| 4 | customers | Email casing inconsistent | `FUNKE.OKONKWO34@EXAMPLE.COM` | Same email looks different | `lower(trim())` | `stg_customers` | `unique` on `dim_customer.email` |
+| 5 | customers | Missing email | 15 nulls | Cannot be matched for deduplication | Rows kept; blank becomes null; each stays its own customer | `stg_customers`, `int_customer_map` | Row counts reconcile |
+| 6 | customers | Missing phone | 12 nulls | Phone is not used in analysis | Kept as null | none | n/a |
+| 7 | order_items | Negative quantity | 5 lines (quantity = -1) on orders 300, 600, 900, 1200, 1500 | Revenue understated | Flagged in staging, excluded from the fact table | `stg_order_items.is_valid_quantity`, `fact_order_items` | `assert_no_invalid_quantity_in_fact` (error); `warn_source_negative_quantity` (warn, 5 rows) |
+| 8 | addresses | `postal_code` entirely null | 465 of 465 | Column is useless | Dropped | `stg_addresses` | n/a |
+| 9 | products | Missing `cost_price` | 5 of 48 | Margin cannot be computed for them | Kept as null; documented | `stg_products` | n/a |
+| 10 | orders, order_items | Future-dated `updated_at` | 15 `order_items` rows after the run date (latest 2026-12-13) | A watermark from `max(updated_at)` would skip real changes | Python cap at run start; dbt incremental filter ignores future rows | `src/load.py`, `fact_order_items` | Run 1 read 3,636 of 3,651 `order_items`; staging still matches the source |
+| 11 | orders | Negative `total_amount` | Order 300 = -5,500 (copy of its only bad line) | Header totals unusable | Revenue calculated from `order_items` | `stg_order_items.line_revenue` | `assert_fact_revenue_matches_staging` |
+| 12 | orders | Header total disagrees with line items | 7 orders (200, 400, ... 1400), each exactly +1,500 | Header-based revenue overstated | Revenue calculated from line items, never from the header | `fact_order_items` | `warn_order_total_mismatch` (warn, 7 rows) |
+| 13 | orders | Completed or shipped orders with no lines | 15 orders (13 completed, 2 shipped), all `total_amount = 0` | Inflate order counts | Excluded naturally from the line-item fact | `fact_order_items` | `tests/final_checks.py` |
+| 14 | orders | Order dates after the data otherwise ends | 6 orders, all dated 2026-12-13; every other order is on or before 2026-11-23 | December totals contain only test-dated rows | Kept as test data; November and December flagged as partial in the analysis | none | `tests/final_checks.py` |
 
 ## Nulls that are expected (not defects)
 
 | Table | Column | Count | Why this is correct |
 |---|---|---|---|
-| payments | `transaction_ref` | 85 | Matches the 85 `pending` payments; no transaction exists yet |
+| payments | `transaction_ref` | 85 | Equals the 85 `pending` payments; no transaction exists yet |
 | payments | `paid_at` | 302 | Equals 217 `failed` + 85 `pending`; unpaid payments have no paid time |
 
-## Business definitions I chose
+## Business definitions
 
 | Metric | Definition | Reason |
 |---|---|---|
-| Payment success rate | `successful ÷ (successful + failed + refunded)`, excluding `pending` | Pending payments have no final outcome yet, so counting them as failures would be misleading |
+| Revenue | `quantity x unit_price x (1 - discount_pct/100)` from `order_items`, never from `orders.total_amount` | Order headers contain propagated errors (problems 11, 12) |
+| Analysis revenue | Revenue excluding `cancelled` and `refunded` orders | Money kept or expected; pending and processing orders count as expected revenue |
+| Lifetime value | Sum of analysis revenue per customer, after merging duplicates | Same definition, so totals reconcile |
+| Customer tier | `NTILE(3)` on lifetime value: Gold, Silver, Bronze | Relative tiers adapt as data grows |
+| Payment success rate | `successful / (successful + failed + refunded)`; `pending` excluded | Pending payments have no final outcome yet |
+| New vs returning | New in the month of a customer's first counted order; returning afterwards | Uses the same revenue definition |
 | Completed order | Any status that normalises to `completed` | See problem 1 |
-| Revenue | Calculated from `order_items` (quantity x unit_price x (1 - discount_pct/100)), never from `orders.total_amount` | The header total contains propagated errors and unexplained differences |
 
-## Resolved findings
+## Results of the cleaning
 
-- Duplicate customers (IDs 301-310) do have orders: 33 in total (1, 6, 4, 5, 3, 2, 3, 4, 4, 1).
-  Order history must be remapped to the real customer in `dim_customer`.
-- The 5 negative-quantity rows all sit on orders 300, 600, 900, 1200 and 1500.
-  Four orders are `completed` and one is `cancelled`.
-- Orders 300, 900 and 1500: `total_amount` equals the item sum including the negative line, so the error has propagated into the order header.
-- Orders 600 and 1200: `total_amount` is exactly 1,500 higher than the item sum. Cause not yet known.
+- Customers: 310 in staging, 300 in `dim_customer` (10 duplicates merged).
+- Order lines: 3,651 in staging, 3,646 in `fact_order_items` (5 negative-quantity lines excluded).
+- Revenue reconciles: `fact_order_items` and valid staging lines both total 72,609,000.00.
+- Customer 35 (Adebayo Abubakar) now carries the orders of both IDs 35 and 302: 9 of their 10 orders are in the fact table, and the 10th (order 213) is an empty completed order (problem 13).
 
-## Still open
+## Known limitations
 
-- 1,478 of 1,500 orders have a header total that matches their line items exactly.
-- 7 orders have `total_amount` exactly 1,500 higher than their line items.
-  Too rare to be a shipping fee; cause unknown. Handled by calculating revenue from line items.
-- 15 orders have no line items at all.
+- January (7 customers), November (data ends 23 Nov) and December (6 test-dated orders) are partial months; their month-on-month changes are not meaningful.
+- Customers with no email cannot be deduplicated.
+- Dimensions are Type 1 (overwritten); history of a customer's city or a product's price is not kept.
+
+## Open questions
+
+- What causes the exact +1,500 difference on 7 order headers? It looks deliberately planted, and the source team would need to confirm.
+- Are the 15 empty completed or shipped orders real orders that lost their lines upstream? Needs the source system owner.
